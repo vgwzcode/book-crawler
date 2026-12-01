@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>豆瓣图书采集</title>
+    <style>
+        /* ---------- 样式全写在这里，不拆 CSS 文件，最少文件数 ---------- */
+        body {
+            font-family: "Microsoft YaHei", sans-serif;
+            margin: 0;
+            background: #f5f6f7;
+            color: #333;
+        }
+
+        .wrap {
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        h1 {
+            font-size: 22px;
+            margin: 0 0 4px;
+        }
+
+        .sub {
+            color: #888;
+            font-size: 13px;
+            margin-bottom: 16px;
+        }
+
+        .toolbar {
+            background: #fff;
+            padding: 12px;
+            border-radius: 6px;
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            flex-wrap: wrap;
+            margin-bottom: 12px;
+        }
+
+        input[type="text"] {
+            padding: 6px 8px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            width: 200px;
+        }
+
+        button {
+            padding: 6px 14px;
+            border: 1px solid #ccc;
+            background: #fff;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+
+        button.primary {
+            background: #2d8cf0;
+            border-color: #2d8cf0;
+            color: #fff;
+        }
+
+        button:disabled {
+            opacity: .5;
+            cursor: not-allowed;
+        }
+
+        /* 状态条：加载中 / 空 / 出错都显示在这里 */
+        #status {
+            padding: 10px;
+            border-radius: 4px;
+            margin-bottom: 12px;
+            display: none;
+        }
+
+        #status.show {
+            display: block;
+        }
+
+        #status.loading {
+            background: #eaf4ff;
+            color: #2d8cf0;
+        }
+
+        #status.error {
+            background: #fff1f0;
+            color: #cf1322;
+        }
+
+        #status.empty {
+            background: #fffbe6;
+            color: #ad6800;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background: #fff;
+            border-radius: 6px;
+            overflow: hidden;
+        }
+
+        th, td {
+            padding: 10px;
+            text-align: left;
+            border-bottom: 1px solid #eee;
+            font-size: 14px;
+            vertical-align: top;
+        }
+
+        th {
+            background: #fafafa;
+            font-weight: 600;
+            font-size: 13px;
+            color: #666;
+        }
+
+        .rating {
+            color: #fa8c16;
+            font-weight: 600;
+        }
+
+        .intro {
+            color: #888;
+            font-size: 13px;
+            max-width: 380px;
+        }
+
+        .pager {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            justify-content: center;
+            margin: 16px 0 40px;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <h1>豆瓣图书采集</h1>
+    <div class="sub">公开数据 · 每页 20 条 · 请求间隔不少于 1 秒</div>
+
+    <div class="toolbar">
+        <input type="text" id="keyword" placeholder="搜书名或作者，如：余华">
+        <button id="btn-search" class="primary">搜索</button>
+        <button id="btn-reset">重置</button>
+
+        <span style="margin-left:auto"></span>
+
+        <select id="pages">
+            <option value="1">采 1 页（20 条）</option>
+            <option value="2" selected>采 2 页（40 条）</option>
+            <option value="3">采 3 页（60 条）</option>
+        </select>
+        <button id="btn-crawl" class="primary">一键采集</button>
+    </div>
+
+    <div id="status"></div>
+
+    <table>
+        <thead>
+        <tr>
+            <th style="width:40%">书名 / 简介</th>
+            <th style="width:20%">作者</th>
+            <th style="width:20%">出版社</th>
+            <th style="width:10%">评分</th>
+        </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+    </table>
+
+    <div class="pager">
+        <button id="btn-prev">上一页</button>
+        <span id="page-info">第 1 页</span>
+        <button id="btn-next">下一页</button>
+    </div>
+</div>
+
+<script>
+    // ---------- 全局状态 ----------
+    var state = {pageNum: 1, pageSize: 10, keyword: '', total: 0};
+    var statusBox = document.getElementById('status');
+    var tbody = document.getElementById('tbody');
+
+    // ---------- 工具：把状态条切到某个状态 ----------
+    function setStatus(type, text) {
+        if (!type) {
+            statusBox.className = '';
+            statusBox.textContent = '';
+            return;
+        }
+        statusBox.className = 'show ' + type;
+        statusBox.textContent = text;
+    }
+
+    // ---------- 工具：转义，防止采集来的内容注入脚本 ----------
+    function esc(s) {
+        if (s === null || s === undefined) return '';
+        return String(s).replace(/[&<>"']/g, function (c) {
+            return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c];
+        });
+    }
+
+    // ---------- 加载列表 ----------
+    function loadList() {
+        setStatus('loading', '加载中...');
+        var url = '/api/books?pageNum=' + state.pageNum + '&pageSize=' + state.pageSize
+            + '&keyword=' + encodeURIComponent(state.keyword);
+
+        fetch(url)
+            .then(function (res) {
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                return res.json();
+            })
+            .then(function (data) {
+                state.total = data.total;
+                renderRows(data.list);
+                document.getElementById('page-info').textContent = '第 ' + data.pageNum + ' 页';
+                document.getElementById('btn-prev').disabled = data.pageNum <= 1;
+                document.getElementById('btn-next').disabled = data.pageNum * data.pageSize >= data.total;
+                setStatus(null);
+            })
+            .catch(function (err) {
+                // 错误态：告诉用户发生了什么，并给重试入口
+                setStatus('error', '加载失败：' + err.message + '（确认后端已启动）');
+                tbody.innerHTML = '';
+            });
+    }
+
+    function renderRows(list) {
+        if (!list || list.length === 0) {
+            tbody.innerHTML = '';
+            setStatus('empty', state.keyword ? '没有搜到「' + state.keyword + '」相关的书' : '库里还没有数据，点右上角「一键采集」');
+            return;
+        }
+        var html = '';
+        for (var i = 0; i < list.length; i++) {
+            var b = list[i];
+            html += '<tr>'
+                + '<td><strong>' + esc(b.title) + '</strong>'
+                + '<div class="intro">' + esc(b.intro) + '</div></td>'
+                + '<td>' + esc(b.author) + '</td>'
+                + '<td>' + esc(b.publisher) + '</td>'
+                + '<td class="rating">' + (b.rating === null ? '暂无' : esc(b.rating)) + '</td>'
+                + '</tr>';
+        }
+        tbody.innerHTML = html;
+    }
+
+    // ---------- 采集 ----------
+    var crawlBtn = document.getElementById('btn-crawl');
+
+    crawlBtn.addEventListener('click', function () {
+        var pages = parseInt(document.getElementById('pages').value, 10);
+        // 按钮加锁：防止连点起多个任务
+        crawlBtn.disabled = true;
+        crawlBtn.textContent = '采集中...';
+        setStatus('loading', '正在采集 ' + pages + ' 页，约需 ' + (pages * 3) + ' 秒，请稍等...');
+
+        fetch('/api/crawl/start', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({tag: '小说', pages: pages})
+        })
+            .then(function (res) {
+                return res.json().then(function (body) {
+                    if (!res.ok) throw new Error(body.error || ('HTTP ' + res.status));
+                    return body;
+                });
+            })
+            .then(function (data) {
+                setStatus(null, '');
+                alert('采集完成：解析 ' + data.total + ' 条，新增 ' + data.success
+                    + ' 条，跳过重复 ' + data.skip + ' 条，耗时 ' + Math.round(data.durationMs / 1000) + ' 秒');
+                state.pageNum = 1;
+                loadList();
+            })
+            .catch(function (err) {
+                setStatus('error', '采集失败：' + err.message);
+            })
+            .finally(function () {
+                // 无论成功失败都要解锁
+                crawlBtn.disabled = false;
+                crawlBtn.textContent = '一键采集';
+            });
+    });
+
+    // ---------- 搜索 / 重置 / 翻页 ----------
+    document.getElementById('btn-search').addEventListener('click', function () {
+        state.keyword = document.getElementById('keyword').value.trim();
+        state.pageNum = 1;
+        loadList();
+    });
+
+    document.getElementById('keyword').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') document.getElementById('btn-search').click();
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', function () {
+        document.getElementById('keyword').value = '';
+        state.keyword = '';
+        state.pageNum = 1;
+        loadList();
+    });
+
+    document.getElementById('btn-prev').addEventListener('click', function () {
+        if (state.pageNum > 1) {
+            state.pageNum--;
+            loadList();
+        }
+    });
+
+    document.getElementById('btn-next').addEventListener('click', function () {
+        if (state.pageNum * state.pageSize < state.total) {
+            state.pageNum++;
+            loadList();
+        }
+    });
+
+    // 打开页面先加载一次
+    loadList();
+</script>
+</body>
+</html>

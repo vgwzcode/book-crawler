@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<!-- namespace 必须等于 Mapper 接口的全类名，写错就报 Invalid bound statement -->
+<mapper namespace="com.example.bookcrawler.mapper.BookMapper">
+
+    <!-- 统计总数 -->
+    <select id="countBooks" resultType="int">
+        select count(*) from tb_book
+        <where>
+            <if test="keyword != null and keyword != ''">
+                (title like concat('%', #{keyword}, '%') or author like concat('%', #{keyword}, '%'))
+            </if>
+        </where>
+    </select>
+
+    <!--
+        分页查列表。
+        注意 limit 后面用 #{} 而不是 ${}：#{}
+        是占位符（PreparedStatement），${} 是字符串直接拼接，等于开了 SQL 注入口子。
+    -->
+    <select id="selectBooks" resultType="Book">
+        select id, title, author, publisher, rating, intro, cover_url, source_url, crawl_time
+        from tb_book
+        <where>
+            <if test="keyword != null and keyword != ''">
+                (title like concat('%', #{keyword}, '%') or author like concat('%', #{keyword}, '%'))
+            </if>
+        </where>
+        order by id desc
+        limit #{offset}, #{size}
+    </select>
+
+    <!-- insert ignore + 唯一键 = 天然去重：已存在就跳过，不报错 -->
+    <insert id="insertIgnore" parameterType="Book">
+        insert ignore into tb_book (title, author, publisher, rating, intro, cover_url, source_url)
+        values (#{title}, #{author}, #{publisher}, #{rating}, #{intro}, #{coverUrl}, #{sourceUrl})
+    </insert>
+
+    <!-- 采集日志 -->
+    <insert id="insertLog">
+        insert into tb_crawl_log (duration_ms, total_count, success_count, skip_count, fail_count, message)
+        values (#{durationMs}, #{totalCount}, #{successCount}, #{skipCount}, #{failCount}, #{message})
+    </insert>
+
+</mapper>

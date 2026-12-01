@@ -1,0 +1,27 @@
+server:
+  # 只监听本机，外部访问不到 8080，必须经过 Nginx
+  address: 127.0.0.1
+  port: 8080
+
+spring:
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://127.0.0.1:3306/book_crawler?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+    username: root
+    password: "123456"
+
+mybatis:
+  # XML 放在 resources/mapper 下，这里告诉 MyBatis 去哪找
+  mapper-locations: classpath:mapper/*.xml
+  type-aliases-package: com.example.bookcrawler.entity
+  configuration:
+    # 数据库的 cover_url 自动映射成 Java 的 coverUrl
+    map-underscore-to-camel-case: true
+    # 控制台打印真实 SQL，方便看每次查了什么
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+
+# 自己定义的采集参数
+crawl:
+  interval-ms: 1000
+  timeout-ms: 20000
+  user-agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
